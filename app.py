@@ -1867,13 +1867,89 @@ elif page == "Reports & Data Import":
 
 elif page == "Business Setup & Security":
     st.title("🔐 Business Setup, Backup & Audit Logs")
-    if is_admin:
-        if st.button("🔄 Reload Demo Dataset (If Empty)"):
-            seed_demo_data(force=True)
-            st.success("Demo data loaded.")
-            st.rerun()
-        if os.path.exists(DB_PATH):
-            with open(DB_PATH, "rb") as f:
-                st.download_button("💾 Download Database Backup (.db)", data=f.read(), file_name="fin_pro_backup.db")
-    st.subheader("Audit Logs")
+    if not is_admin:
+        st.warning("Admin role required to modify business settings, reset data, or restore backups.")
+    else:
+        st.subheader("🏢 Universal Business Profile")
+        with st.form("setup_biz_form"):
+            c1, c2 = st.columns(2)
+            bname = c1.text_input("Business Name", value=biz["name"])
+            ind_idx = INDUSTRIES.index(biz["industry"]) if biz["industry"] in INDUSTRIES else INDUSTRIES.index("Other")
+            bind = c2.selectbox("Industry", INDUSTRIES, index=ind_idx)
+            custom_ind = c2.text_input("Custom Industry (if 'Other')", value="" if biz["industry"] in INDUSTRIES else biz["industry"])
+            bcurr = c1.selectbox("Default Currency", list(CURRENCIES.keys()), index=list(CURRENCIES.keys()).index(biz["currency"]) if biz["currency"] in CURRENCIES else 0)
+            bocash = c2.number_input("Opening Cash Balance", min_value=0.0, value=float(to_decimal(biz["opening_cash_balance"])))
+            baddr = st.text_input("Business Address", value=biz.get("address", ""))
+            if st.form_submit_button("💾 Save Business Profile", type="primary"):
+                final_ind = custom_ind.strip() if (bind == "Other" and custom_ind.strip()) else bind
+                update_business_profile(bname, final_ind, bcurr, bocash, baddr, user["username"])
+                st.success("Business profile updated!")
+                st.rerun()
+
+        st.subheader("📦 Quick Product / Service Setup")
+        with st.expander("➕ Add or Delete Products / Services"):
+            pt1, pt2 = st.tabs(["Add Product / Service", "Delete Product / Service"])
+            with pt1:
+                with st.form("setup_add_prod"):
+                    p1, p2, p3 = st.columns(3)
+                    psku = p1.text_input("SKU / Code")
+                    pnm = p2.text_input("Product / Service Name")
+                    pcat = p3.text_input("Category", value="General")
+                    ppp = p1.number_input("Purchase / Cost Price", min_value=0.0, value=100.0)
+                    psp = p2.number_input("Selling Price", min_value=0.0, value=150.0)
+                    pos = p3.number_input("Opening Stock", min_value=0.0, value=10.0)
+                    pms = p1.number_input("Minimum Stock Alert", min_value=0.0, value=5.0)
+                    pis = p2.checkbox("Service (No Physical Stock)")
+                    if st.form_submit_button("Add Product / Service"):
+                        if not psku.strip() or not pnm.strip():
+                            st.error("SKU and Name are required.")
+                        else:
+                            ok, msg = add_product(psku, pnm, pcat, ppp, psp, pos, pms, int(pis), user["username"])
+                            st.success(msg) if ok else st.error(msg)
+                            if ok: st.rerun()
+            with pt2:
+                prods_cur = fetch_df("SELECT id, sku, name, category, selling_price FROM products ORDER BY id DESC")
+                if prods_cur.empty:
+                    st.info("No products/services configured.")
+                else:
+                    sel_pr = st.selectbox("Select Product to Delete", [f"#{r['id']} | {r['sku']} - {r['name']} ({r['category']})" for _, r in prods_cur.iterrows()])
+                    if st.button("🗑️ Delete Selected Product / Service"):
+                        ok, msg = delete_product(int(sel_pr.split(" | ")[0].replace("#", "")), user["username"])
+                        st.success(msg) if ok else st.error(msg)
+                        if ok: st.rerun()
+
+        st.subheader("🧹 Data Reset & Demo Controls")
+        col_r1, col_r2 = st.columns(2)
+        with col_r1:
+            if st.button("🧹 Clear All Data (Start Fresh Business)"):
+                ok, msg = reset_business_data(biz["name"], biz["industry"], biz["currency"], "0.00", user["username"])
+                st.success(msg) if ok else st.error(msg)
+                if ok: st.rerun()
+        with col_r2:
+            if st.button("🔄 Reload Demo Dataset"):
+                seed_demo_data(force=True)
+                st.success("Demo data loaded.")
+                st.rerun()
+
+        st.subheader("💾 Database Backup & Restore")
+        col_b1, col_b2 = st.columns(2)
+        with col_b1:
+            if os.path.exists(DB_PATH):
+                with open(DB_PATH, "rb") as f:
+                    st.download_button("📥 Download Database Backup (.db)", data=f.read(), file_name="fin_pro_backup.db")
+        with col_b2:
+            rest_file = st.file_uploader("Restore Database from Backup (.db)", type=["db"])
+            if rest_file and st.button("♻️ Restore Uploaded Backup"):
+                raw = rest_file.read()
+                if raw.startswith(b"SQLite format 3"):
+                    with open(DB_PATH, "wb") as f:
+                        f.write(raw)
+                    log_audit(user["username"], "RESTORE", "database", "1", "Restored database from backup", DB_PATH)
+                    st.success("Database restored successfully!")
+                    st.rerun()
+                else:
+                    st.error("Invalid SQLite .db file.")
+
+    st.subheader("📜 Audit Logs")
     st.dataframe(fetch_df("SELECT timestamp, username, action, table_name, record_id, details FROM audit_logs ORDER BY id DESC LIMIT 50"), use_container_width=True)
+   
