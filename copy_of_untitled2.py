@@ -7,10 +7,6 @@ Original file is located at
     https://colab.research.google.com/drive/1lI_XtwJubaNEw-z5GKyZ37v8qcp1-pF0
 """
 
-!pip install -q streamlit pandas numpy plotly openpyxl fpdf2 requests
-!wget -q -O /usr/local/bin/cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
-!chmod +x /usr/local/bin/cloudflared
-print('Step 1 Complete: Libraries and cloudflared installed.')
 
 import os
 try:
